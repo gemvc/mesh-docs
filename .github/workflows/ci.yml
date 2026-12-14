@@ -99,7 +99,9 @@ jobs:
           COMPOSER=composer.candidate.json composer update --no-interaction --prefer-dist
           COMPOSER=composer.candidate.json composer check-platform-reqs --no-interaction
           echo "installed sources"
-          COMPOSER=composer.candidate.json composer show gemvc/mesh-contracts gemvc/mesh-http gemvc/mesh-identity
+          COMPOSER=composer.candidate.json composer show gemvc/mesh-contracts
+          COMPOSER=composer.candidate.json composer show gemvc/mesh-http
+          COMPOSER=composer.candidate.json composer show gemvc/mesh-identity
           test "$(git -C ../mesh-http rev-parse HEAD)" = "b095adf2309bfe05a2629028ece408c4c664ebba"
           rm -f composer.candidate.json composer.candidate.lock
 
