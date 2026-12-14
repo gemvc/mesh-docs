@@ -27,6 +27,9 @@ use PHPUnit\Framework\TestCase;
 /**
  * Production {@see DirectDocumentationRetriever} over real cURL.
  * Response proofs in this file are the rejecting double. The body limit is not.
+ * The client Oversized failure is the size boundary. A short tail can still
+ * land in the kernel socket buffer after cURL aborts, so server completion
+ * is not the qualification.
  */
 final class CurlRetrievalLimitTest extends TestCase
 {
@@ -35,8 +38,7 @@ final class CurlRetrievalLimitTest extends TestCase
         $observed = $this->runTransfer(1048576 + 65536, new RejectingResponseCheck());
 
         self::assertSame(DocumentationRetrievalFailure::Oversized, $observed['failure']);
-        self::assertFalse($observed['completed']);
-        self::assertLessThan(1048576 + 65536, $observed['bytes_written']);
+        self::assertGreaterThan(0, $observed['bytes_written']);
         self::assertSame(1048576, $observed['limit']);
         self::assertSame([], $observed['resolve_pins']);
         self::assertSame(['127.0.0.1'], $observed['peer_pins']);
