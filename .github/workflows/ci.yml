@@ -1,0 +1,112 @@
+# CI only. Not a release workflow. Actions pinned to the same revisions as gemvc/mesh-http.
+# Candidate dependency versions 0.4.2 and 0.2.2 are unpublished metadata created
+# only in the job. They are not written back to the committed manifest.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.5']
+    steps:
+      - name: Checkout mesh-docs
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: mesh-docs
+
+      - name: Checkout mesh-contracts at the Phase 9.1 integration commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: gemvc/mesh-contracts
+          ref: 844e75a997bffa0388cc2597e1eb1c94512af9c2
+          path: mesh-contracts
+
+      - name: Checkout mesh-identity at the published 0.1.3 commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: gemvc/mesh-identity
+          ref: f700ecbdf570717562b3d034d71d9c85d4c76b6e
+          path: mesh-identity
+
+      - name: Checkout mesh-http at the Phase 9.2 main commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: gemvc/mesh-http
+          ref: b095adf2309bfe05a2629028ece408c4c664ebba
+          path: mesh-http
+
+      - name: Verify checked-out revisions
+        run: |
+          set -euo pipefail
+          test "$(git -C mesh-contracts rev-parse HEAD)" = "844e75a997bffa0388cc2597e1eb1c94512af9c2"
+          test "$(git -C mesh-identity rev-parse HEAD)" = "f700ecbdf570717562b3d034d71d9c85d4c76b6e"
+          test "$(git -C mesh-http rev-parse HEAD)" = "b095adf2309bfe05a2629028ece408c4c664ebba"
+          test "$(git -C mesh-docs rev-parse HEAD)" = "${{ github.sha }}"
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, openssl
+          coverage: none
+          tools: composer
+
+      - name: Record PHP libcurl
+        run: php -r 'echo "PHP ".PHP_VERSION."\n"; $curl = curl_version(); echo "libcurl ".$curl["version"]." ".$curl["ssl_version"]."\n";'
+
+      - name: Validate the committed production manifest
+        working-directory: mesh-docs
+        run: composer validate --strict --no-check-publish composer.json
+
+      - name: Install unpublished candidate dependencies
+        working-directory: mesh-docs
+        run: |
+          set -euo pipefail
+          php -r '
+          $manifest = json_decode(file_get_contents("composer.json"), true, 512, JSON_THROW_ON_ERROR);
+          $manifest["repositories"] = [
+              [
+                  "type" => "path",
+                  "url" => "../mesh-contracts",
+                  "options" => ["versions" => ["gemvc/mesh-contracts" => "0.4.2"]],
+              ],
+              [
+                  "type" => "path",
+                  "url" => "../mesh-http",
+                  "options" => ["versions" => ["gemvc/mesh-http" => "0.2.2"]],
+              ],
+              [
+                  "type" => "path",
+                  "url" => "../mesh-identity",
+                  "options" => ["versions" => ["gemvc/mesh-identity" => "0.1.3"]],
+              ],
+          ];
+          file_put_contents("composer.candidate.json", json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n");
+          '
+          COMPOSER=composer.candidate.json composer update --no-interaction --prefer-dist
+          COMPOSER=composer.candidate.json composer check-platform-reqs --no-interaction
+          echo "installed sources"
+          COMPOSER=composer.candidate.json composer show gemvc/mesh-contracts gemvc/mesh-http gemvc/mesh-identity
+          test "$(git -C ../mesh-http rev-parse HEAD)" = "b095adf2309bfe05a2629028ece408c4c664ebba"
+          rm -f composer.candidate.json composer.candidate.lock
+
+      - name: PHPUnit
+        working-directory: mesh-docs
+        run: vendor/bin/phpunit --no-coverage
+
+      - name: PHPStan level 9
+        working-directory: mesh-docs
+        run: vendor/bin/phpstan analyse --no-progress
